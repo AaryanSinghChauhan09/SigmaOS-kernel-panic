@@ -1,164 +1,103 @@
-//! SigmaOS-kernel-panic — CLI over the persistent kernel store.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! sigmaos-kpanic — kernel panic/oops detector.
 //!
-//! Commands:
-//!   kernel add <id> <name> [kind] [detail]
-//!   kernel list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//! Usage:
+//!   sigmaos-kpanic pstore [dir]      # list /sys/fs/pstore records
+//!   sigmaos-kpanic scan [lines]      # scan current dmesg errors
+//!   sigmaos-kpanic previous [lines]  # scan previous-boot kmsg
+//!   sigmaos-kpanic taint            # decode /proc/sys/kernel/tainted
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_KERNEL_PANIC_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/kernel-panic.db` (default `~/.local/state/...`).
+//! Env SIGMAOS_PSTORE overrides pstore dir.
 
+use kernel_panic as lib;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use kernel_panic::{Event, Kernel, KernelPanic};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("kernel-panic: {msg}");
-    ExitCode::FAILURE
-}
-
-fn usage() -> ! {
-    eprintln!(
-        "usage: kernel-panic [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 kernel add <id> <name> [kind] [detail]\n\
-         \x20 kernel list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_KERNEL_PANIC_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/kernel-panic.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/kernel-panic.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("kernel-panic.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
+fn print_scan(v: &[(usize, lib::Kind, String)]) {
+    for (line, k, text) in v {
+        println!("{:<12} line {:<5} {}", k.label(), line, text);
     }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    println!("{} event(s)", v.len());
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        eprintln!("usage: sigmaos-kpanic <pstore|scan|previous|taint> [args]");
+        return ExitCode::from(2);
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match KernelPanic::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "kernel" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_kernel(Kernel {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
+    match args[1].as_str() {
+        "pstore" => {
+            let dir = args.get(2).map(PathBuf::from).unwrap_or_else(|| {
+                PathBuf::from(
+                    std::env::var("SIGMAOS_PSTORE").unwrap_or_else(|_| "/sys/fs/pstore".into()),
+                )
+            });
+            let v = lib::pstore_records(&dir);
+            for r in &v {
+                println!("{r}");
             }
-            Some("list") => {
-                for m in store.kernels() {
-                    println!("{}\t{}\t{}\t{}", m.id, m.name, m.kind, m.detail);
-                }
+            println!("{} record(s)", v.len());
+            if v.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
             }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("kernels: {}", store.kernel_count());
-            println!("events: {}", store.event_count());
         }
-        _ => usage(),
-    }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
+        "scan" => {
+            let lines: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(500);
+            match lib::current_kmsg(lines) {
+                Ok(t) => {
+                    let v = lib::scan_log(&t);
+                    print_scan(&v);
+                    if v.iter().any(|(_, k, _)| {
+                        matches!(k, lib::Kind::Panic | lib::Kind::Oops | lib::Kind::BUG)
+                    }) {
+                        ExitCode::FAILURE
+                    } else {
+                        ExitCode::SUCCESS
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "previous" => {
+            let lines: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(2000);
+            match lib::previous_boot_kmsg(lines) {
+                Ok(t) => {
+                    let v = lib::scan_log(&t);
+                    print_scan(&v);
+                    if v.is_empty() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "taint" => {
+            let v = std::fs::read_to_string("/proc/sys/kernel/tainted")
+                .ok()
+                .and_then(|t| t.trim().parse::<u32>().ok())
+                .unwrap_or(0);
+            let flags = lib::taint_flags(v);
+            if flags.is_empty() {
+                println!("kernel untainted (0)");
+            } else {
+                println!("tainted ({v}): {}", flags.join(", "));
+            }
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("usage: sigmaos-kpanic <pstore|scan|previous|taint> [args]");
+            ExitCode::from(2)
         }
     }
-    ExitCode::SUCCESS
 }
