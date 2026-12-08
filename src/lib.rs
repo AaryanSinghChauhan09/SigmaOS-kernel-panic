@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-kernel-panic — panic/oops record detection.
 //!
 //! Sources: /sys/fs/pstore (persistent panic logs), journalctl -k
