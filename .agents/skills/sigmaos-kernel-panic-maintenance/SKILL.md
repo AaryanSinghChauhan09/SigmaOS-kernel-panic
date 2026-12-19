@@ -1,6 +1,6 @@
 ---
 name: sigmaos-kernel-panic-maintenance
-description: Maintain SigmaOS-kernel-panic (system): kernel panic component
+description: "Maintain SigmaOS-kernel-panic (system): kernel panic component"
 ---
 
 # SigmaOS-kernel-panic Maintenance & Parity Skill
