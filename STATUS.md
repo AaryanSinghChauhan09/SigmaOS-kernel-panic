@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** kernel panic component
+- **Description:** panic/oops record detection
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-kernel-panic` · Version `0.1.0` · Kind `kernel_subsystem` · Category `Kernel`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No
