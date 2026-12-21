@@ -4,7 +4,7 @@ kernel panic component
 
 ## Overview
 
-`SigmaOS-kernel-panic` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-kernel-panic` — panic/oops record detection. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
