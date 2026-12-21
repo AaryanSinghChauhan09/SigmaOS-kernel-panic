@@ -7,7 +7,7 @@ description = "panic/oops record detection"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-kernel-panic"]
 depends_on = []
 
 [maturity]
