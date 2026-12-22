@@ -3,7 +3,7 @@ name = "SigmaOS-kernel-panic"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS kernel-panic component - kernel_subsystem"
+description = "panic/oops record detection"
 
 [lib]
 name = "kernel_panic"
