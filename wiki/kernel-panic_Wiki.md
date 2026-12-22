@@ -4,7 +4,7 @@ kernel panic component
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-kernel-panic`
 - **Maturity:** Implemented
 - **Language:** rust
 
