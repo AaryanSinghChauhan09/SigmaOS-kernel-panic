@@ -1,6 +1,6 @@
 # SigmaOS-kernel-panic
 
-- **Description:** kernel panic component
+- **Description:** panic/oops record detection
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~302 non-empty LOC
 - **Tests:** `tests/` present
